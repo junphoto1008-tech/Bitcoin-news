@@ -127,12 +127,30 @@ export class NewsAggregatorService {
 
     // CoinMarketCap (if API key provided)
     if (config.COINMARKETCAP_API_KEY) {
-      this.sources.push({
-        name: 'CoinMarketCap',
-        fetch: () =>
-          new CoinMarketCapNews({ apiKey: config.COINMARKETCAP_API_KEY! }).fetch(20),
-      });
-      logger.info('CoinMarketCap news source enabled');
+      try {
+        const cmcService = new CoinMarketCapNews({
+          apiKey: config.COINMARKETCAP_API_KEY!,
+          retry: {
+            maxAttempts: 3,
+            initialDelayMs: 1000,
+            maxDelayMs: 10000,
+            backoffMultiplier: 2,
+          },
+          circuitBreaker: {
+            failureThreshold: 5,
+            recoveryTimeoutMs: 60000,
+            halfOpenMaxCalls: 3,
+          },
+        });
+
+        this.sources.push({
+          name: 'CoinMarketCap',
+          fetch: () => cmcService.fetch(20),
+        });
+        logger.info('CoinMarketCap news source enabled');
+      } catch (error) {
+        logger.warn('Failed to initialize CoinMarketCap service', { error });
+      }
     }
 
     // RSS feeds

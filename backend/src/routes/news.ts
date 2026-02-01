@@ -236,18 +236,19 @@ app.post('/api/news/aggregate', async (c) => {
 /**
  * POST /api/news/blog/generate
  *
- * Generate blog posts for unposted news
+ * Generate blog posts for unposted news or daily/weekly summaries
+ *
+ * Query params:
+ *   - type: "recent" | "daily" | "weekly" (default: "recent")
+ *   - hours: number of hours for recent posts (default: 24)
+ *   - limit: max posts for recent generation (default: 10)
+ *   - date: target date for daily/weekly (ISO 8601 format, default: today)
  */
 app.post('/api/news/blog/generate', async (c) => {
   try {
-    const hours = c.req.query('hours')
-      ? parseInt(c.req.query('hours')!)
-      : 24;
-    const limit = c.req.query('limit')
-      ? parseInt(c.req.query('limit')!)
-      : 10;
+    const type = c.req.query('type') || 'recent';
 
-    logger.info('Blog post generation requested', { hours, limit });
+    logger.info('Blog post generation requested', { type });
 
     const aggregator = getAggregator();
     const blogGenerator = aggregator.getBlogGenerator();
@@ -256,17 +257,66 @@ app.post('/api/news/blog/generate', async (c) => {
       return c.json({ error: 'Blog generator not enabled' }, 400);
     }
 
-    const files = await blogGenerator.generateRecentPosts(hours, limit);
+    let result: {
+      generated?: number;
+      files?: string[];
+      type?: string;
+      date?: string;
+      filepath?: string;
+    };
 
-    logger.info('Blog posts generated', { count: files.length });
+    switch (type) {
+      case 'daily': {
+        const dateParam = c.req.query('date');
+        const targetDate = dateParam ? new Date(dateParam) : new Date();
+        const filepath = await blogGenerator.generateDailySummary(targetDate);
+        result = {
+          type: 'daily',
+          date: targetDate.toISOString().split('T')[0],
+          filepath,
+        };
+        logger.info('Daily summary generated', { filepath });
+        break;
+      }
 
-    return c.json({
-      generated: files.length,
-      files,
-    });
+      case 'weekly': {
+        const dateParam = c.req.query('date');
+        const targetDate = dateParam ? new Date(dateParam) : new Date();
+        const filepath = await blogGenerator.generateWeeklySummary(targetDate);
+        result = {
+          type: 'weekly',
+          date: targetDate.toISOString().split('T')[0],
+          filepath,
+        };
+        logger.info('Weekly summary generated', { filepath });
+        break;
+      }
+
+      case 'recent':
+      default: {
+        const hours = c.req.query('hours')
+          ? parseInt(c.req.query('hours')!)
+          : 24;
+        const limit = c.req.query('limit')
+          ? parseInt(c.req.query('limit')!)
+          : 10;
+
+        const files = await blogGenerator.generateRecentPosts(hours, limit);
+        result = {
+          type: 'recent',
+          generated: files.length,
+          files,
+        };
+        logger.info('Recent blog posts generated', { count: files.length });
+        break;
+      }
+    }
+
+    return c.json(result);
   } catch (error) {
     logger.error('Error generating blog posts', error);
-    return c.json({ error: 'Failed to generate blog posts' }, 500);
+    const errorMsg = error instanceof Error ? error.message : 'Failed to generate blog posts';
+    return c.json({ error: errorMsg }, 500);
   }
 });
 

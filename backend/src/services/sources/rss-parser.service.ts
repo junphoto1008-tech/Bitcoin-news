@@ -21,6 +21,39 @@ export interface RSSFeedConfig {
 }
 
 /**
+ * Retry configuration for network requests
+ */
+export interface RetryConfig {
+  maxAttempts: number;
+  initialDelayMs: number;
+  maxDelayMs: number;
+  backoffMultiplier: number;
+}
+
+/**
+ * Cache entry for fetched feeds
+ */
+interface CacheEntry {
+  timestamp: number;
+  items: RawNews[];
+}
+
+/**
+ * Default retry configuration
+ */
+const DEFAULT_RETRY_CONFIG: RetryConfig = {
+  maxAttempts: 3,
+  initialDelayMs: 1000,
+  maxDelayMs: 10000,
+  backoffMultiplier: 2,
+};
+
+/**
+ * Default cache TTL in milliseconds (5 minutes)
+ */
+const DEFAULT_CACHE_TTL_MS = 5 * 60 * 1000;
+
+/**
  * Common crypto news RSS feeds
  */
 export const DEFAULT_RSS_FEEDS: RSSFeedConfig[] = [
@@ -40,6 +73,21 @@ export const DEFAULT_RSS_FEEDS: RSSFeedConfig[] = [
     enabled: true,
   },
   {
+    name: 'Bitcoin Magazine',
+    url: 'https://bitcoinmagazine.com/.rss/full/',
+    enabled: true,
+  },
+  {
+    name: 'Decrypt',
+    url: 'https://decrypt.co/feed',
+    enabled: true,
+  },
+  {
+    name: 'The Block',
+    url: 'https://www.theblockcrypto.com/rss.xml',
+    enabled: true,
+  },
+  {
     name: 'Bitcoin.com News',
     url: 'https://news.bitcoin.com/feed/',
     enabled: true,
@@ -53,19 +101,24 @@ export interface RSSParserOptions {
   feeds?: RSSFeedConfig[];
   timeout?: number;
   maxItems?: number;
+  retryConfig?: RetryConfig;
+  cacheTtlMs?: number;
 }
 
 /**
  * RSS Parser Service
  *
  * Fetches and parses cryptocurrency news from RSS feeds.
- * Uses the rss-parser library for feed parsing.
+ * Uses the rss-parser library for feed parsing with caching and retry logic.
  */
 export class RSSNewsParser {
   private parser: Parser;
   private feeds: RSSFeedConfig[];
   private timeout: number;
   private maxItems: number;
+  private retryConfig: RetryConfig;
+  private cacheTtlMs: number;
+  private cache: Map<string, CacheEntry>;
 
   constructor(options: RSSParserOptions = {}) {
     this.parser = new Parser({
@@ -85,6 +138,9 @@ export class RSSNewsParser {
     this.feeds = options.feeds || DEFAULT_RSS_FEEDS;
     this.timeout = options.timeout || 10000;
     this.maxItems = options.maxItems || 50;
+    this.retryConfig = options.retryConfig || DEFAULT_RETRY_CONFIG;
+    this.cacheTtlMs = options.cacheTtlMs || DEFAULT_CACHE_TTL_MS;
+    this.cache = new Map();
   }
 
   /**
@@ -100,7 +156,7 @@ export class RSSNewsParser {
 
     try {
       const results = await Promise.allSettled(
-        enabledFeeds.map((feed) => this.fetchSingleFeed(feed))
+        enabledFeeds.map((feed) => this.fetchSingleFeedWithCache(feed))
       );
 
       const allNews: RawNews[] = [];
@@ -136,13 +192,89 @@ export class RSSNewsParser {
   }
 
   /**
-   * Fetch news from a single RSS feed
+   * Fetch from a single feed with caching support
+   */
+  private async fetchSingleFeedWithCache(feed: RSSFeedConfig): Promise<RawNews[]> {
+    const cacheKey = feed.url;
+    const cached = this.cache.get(cacheKey);
+
+    // Return cached data if still valid
+    if (cached && Date.now() - cached.timestamp < this.cacheTtlMs) {
+      logger.debug('Using cached RSS feed', { name: feed.name });
+      return cached.items;
+    }
+
+    // Fetch fresh data
+    const items = await this.fetchSingleFeedWithRetry(feed);
+
+    // Update cache
+    this.cache.set(cacheKey, {
+      timestamp: Date.now(),
+      items,
+    });
+
+    return items;
+  }
+
+  /**
+   * Fetch from a single feed with retry logic
+   */
+  private async fetchSingleFeedWithRetry(feed: RSSFeedConfig): Promise<RawNews[]> {
+    let lastError: Error | null = null;
+    let delay = this.retryConfig.initialDelayMs;
+
+    for (let attempt = 1; attempt <= this.retryConfig.maxAttempts; attempt++) {
+      try {
+        return await this.fetchSingleFeed(feed);
+      } catch (error) {
+        lastError = error instanceof Error ? error : new Error(String(error));
+
+        if (attempt < this.retryConfig.maxAttempts) {
+          logger.warn('RSS feed fetch failed, retrying', {
+            name: feed.name,
+            attempt,
+            maxAttempts: this.retryConfig.maxAttempts,
+            delay,
+          });
+
+          await this.sleep(delay);
+          delay = Math.min(delay * this.retryConfig.backoffMultiplier, this.retryConfig.maxDelayMs);
+        }
+      }
+    }
+
+    logger.error('RSS feed fetch failed after all retries', {
+      name: feed.name,
+      error: lastError?.message,
+    });
+
+    return [];
+  }
+
+  /**
+   * Sleep utility for retry delays
+   */
+  private sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  /**
+   * Fetch news from a single RSS feed with timeout handling
    */
   private async fetchSingleFeed(feed: RSSFeedConfig): Promise<RawNews[]> {
     try {
       logger.debug('Fetching RSS feed', { name: feed.name, url: feed.url });
 
-      const feedData = await this.parser.parseURL(feed.url);
+      // Wrap parseURL with timeout
+      const feedData = await Promise.race([
+        this.parser.parseURL(feed.url),
+        this.createTimeoutPromise(this.timeout),
+      ]);
+
+      if (!feedData) {
+        logger.warn('RSS feed timeout', { name: feed.name, timeout: this.timeout });
+        throw new Error(`Feed fetch timeout after ${this.timeout}ms`);
+      }
 
       if (!feedData.items || feedData.items.length === 0) {
         logger.warn('Empty RSS feed', { name: feed.name });
@@ -160,9 +292,24 @@ export class RSSNewsParser {
 
       return newsItems;
     } catch (error) {
+      // Re-throw timeout errors for retry logic
+      if (error instanceof Error && error.message.includes('timeout')) {
+        throw error;
+      }
+
+      // Log and return empty for other errors
       logger.error('Error fetching RSS feed', error, { name: feed.name, url: feed.url });
       return [];
     }
+  }
+
+  /**
+   * Create a timeout promise
+   */
+  private createTimeoutPromise(ms: number): Promise<null> {
+    return new Promise((_, reject) => {
+      setTimeout(() => reject(new Error(`Request timeout after ${ms}ms`)), ms);
+    });
   }
 
   /**
@@ -277,5 +424,49 @@ export class RSSNewsParser {
    */
   getFeeds(): RSSFeedConfig[] {
     return [...this.feeds];
+  }
+
+  /**
+   * Enable a feed by name
+   */
+  enableFeed(name: string): boolean {
+    const feed = this.feeds.find((f) => f.name === name);
+    if (feed) {
+      feed.enabled = true;
+      logger.info('Enabled RSS feed', { name });
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Disable a feed by name
+   */
+  disableFeed(name: string): boolean {
+    const feed = this.feeds.find((f) => f.name === name);
+    if (feed) {
+      feed.enabled = false;
+      logger.info('Disabled RSS feed', { name });
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Clear the feed cache
+   */
+  clearCache(): void {
+    this.cache.clear();
+    logger.info('Cleared RSS feed cache');
+  }
+
+  /**
+   * Get cache statistics
+   */
+  getCacheStats(): { size: number; keys: string[] } {
+    return {
+      size: this.cache.size,
+      keys: Array.from(this.cache.keys()),
+    };
   }
 }
