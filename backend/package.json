@@ -1,0 +1,39 @@
+{
+  "name": "bitcoin-news-backend",
+  "version": "1.0.0",
+  "description": "Crypto news automation platform backend API",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "node --import tsx src/index.ts",
+    "test": "tsx --test tests/**/*.test.ts",
+    "test:watch": "tsx --test --watch tests/**/*.test.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:studio": "drizzle-kit studio",
+    "lint": "eslint src/",
+    "format": "prettier --write src/"
+  },
+  "dependencies": {
+    "hono": "^4.6.12",
+    "drizzle-orm": "^0.36.4",
+    "postgres": "^3.4.5",
+    "@types/pg": "^8.11.11",
+    "zod": "^3.24.1",
+    "openai": "^4.77.3",
+    "@anthropic-ai/sdk": "^0.32.1",
+    "dotenv": "^16.4.7",
+    "@hono/node-server": "^1.13.7",
+    "rss-parser": "^3.13.0",
+    "node-fetch": "^3.3.2",
+    "grammy": "^1.36.2"
+  },
+  "devDependencies": {
+    "drizzle-kit": "^0.29.1",
+    "typescript": "^5.7.3",
+    "eslint": "^9.18.0",
+    "prettier": "^3.4.2",
+    "tsx": "^4.19.2",
+    "@types/node": "^22.10.2"
+  }
+}

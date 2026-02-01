@@ -1,0 +1,98 @@
+/* 코드 하이라이팅 스타일 - Atom One Dark */
+
+pre code.hljs {
+  display: block;
+  overflow-x: auto;
+  padding: 1em;
+}
+
+code.hljs {
+  padding: 3px 5px;
+}
+
+.hljs {
+  color: #abb2bf;
+  background: #282c34;
+}
+
+.hljs-comment,
+.hljs-quote {
+  color: #5c6370;
+  font-style: italic;
+}
+
+.hljs-doctag,
+.hljs-formula,
+.hljs-keyword {
+  color: #c678dd;
+}
+
+.hljs-deletion,
+.hljs-name,
+.hljs-section,
+.hljs-selector-tag,
+.hljs-subst {
+  color: #e06c75;
+}
+
+.hljs-literal,
+.hljs-string,
+.hljs-title,
+.hljs-title .hljs-class_,
+.hljs-title .hljs-parent,
+.hljs-type,
+.hljs-variable .hljs-name {
+  color: #98c379;
+}
+
+.hljs-attr,
+.hljs-link,
+.hljs-number,
+.hljs-selector-attr,
+.hljs-selector-class,
+.hljs-selector-pseudo,
+.hljs-template-variable,
+.hljs-variable {
+  color: #d19a66;
+}
+
+.hljs-addition,
+.hljs-attribute,
+.hljs-bullet,
+.hljs-built_in,
+.hljs-builtin-name,
+.hljs-class_,
+.hljs-code,
+.hljs-params {
+  color: #e6c07b;
+}
+
+.hljs-meta,
+.hljs-meta .hljs-string,
+.hljs-regexp,
+.hljs-selector-id {
+  color: #d19a66;
+}
+
+.hljs-bold,
+.hljs-strong {
+  font-weight: 700;
+}
+
+.hljs-emphasis,
+.hljs-italic {
+  font-style: italic;
+}
+
+.hljs-link,
+.hljs-symbol {
+  text-decoration: underline;
+}
+
+.hljs-built_in {
+  color: #e6c07b;
+}
+
+.hljs-preprocessor {
+  color: #c678dd;
+}
